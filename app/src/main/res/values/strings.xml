@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name">PayRelay</string>
+    <string name="app_subtitle">bKash • Nagad • Rocket SMS Bridge</string>
+
+    <string name="section_system_health">System Readiness</string>
+    <string name="section_cloud_config">Cloud Endpoint</string>
+    <string name="section_activity_log">Live Relay Log</string>
+
+    <string name="permission_title">SMS Receive Access</string>
+    <string name="permission_granted_desc">Listening for incoming payment SMS</string>
+    <string name="permission_denied_desc">Required to capture bKash, Nagad &amp; Rocket alerts</string>
+    <string name="permission_status_granted">Granted</string>
+    <string name="permission_status_missing">Required</string>
+    <string name="button_grant_permission">Grant SMS Permission</string>
+    <string name="button_open_app_settings">Open App Settings</string>
+
+    <string name="battery_title">Battery Optimization</string>
+    <string name="battery_unrestricted_desc">Unrestricted background relay active</string>
+    <string name="battery_restricted_desc">Set to Unrestricted so background SMS sync isn\'t killed</string>
+    <string name="battery_status_unrestricted">Unrestricted</string>
+    <string name="battery_status_optimized">Optimized</string>
+    <string name="button_battery_settings">Battery Settings</string>
+
+    <string name="label_cloud_api_url">Cloud API URL</string>
+    <string name="placeholder_cloud_api_url">https://api.example.com/webhooks/sms</string>
+    <string name="label_api_secret_key">API Secret Key</string>
+    <string name="placeholder_api_secret_key">Enter Bearer secret token</string>
+    <string name="button_save_config">Save Configuration</string>
+    <string name="config_saved_message">Endpoint credentials saved</string>
+    <string name="config_validation_url_error">Enter a valid http:// or https:// URL</string>
+    <string name="config_validation_secret_error">API Secret Key cannot be empty</string>
+    <string name="toggle_secret_visibility">Toggle secret visibility</string>
+
+    <string name="log_subtitle">Last 5 forwarded SMS events</string>
+    <string name="log_empty_title">No relayed SMS yet</string>
+    <string name="log_empty_desc">Incoming messages from bKash, Nagad, 16216, or Rocket will appear here automatically.</string>
+    <string name="button_clear_log">Clear</string>
+
+    <string name="status_success">Success</string>
+    <string name="status_pending">Pending</string>
+    <string name="status_failed">Failed</string>
+
+    <string name="monitored_senders_label">Monitored keywords: bKash, Nagad, 16216, Rocket</string>
+</resources>

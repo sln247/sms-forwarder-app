@@ -1,0 +1,8 @@
+{
+  "name": "PayRelay",
+  "description": "Background SMS forwarder for bKash, Nagad, and Rocket alerts with offline WorkManager reliability.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
