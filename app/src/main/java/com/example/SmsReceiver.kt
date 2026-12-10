@@ -26,13 +26,26 @@ class SmsReceiver : BroadcastReceiver() {
             val body = sms.messageBody
                 ?: sms.displayMessageBody
                 ?: ""
-            if (sender.isBlank() && body.isBlank()) null else sender to body
+            val timestamp = sms.timestampMillis
+            if (sender.isBlank() && body.isBlank()) {
+                null
+            } else {
+                SmsPart(sender = sender, body = body, timestampMillis = timestamp)
+            }
         }
 
-        val combinedBySender = combineMessagesBySender(parts)
-            .filterKeys { isTargetSender(it) }
+        val combinedMessages = combineSmsPartsBySender(parts)
+        if (combinedMessages.isEmpty()) return
 
-        if (combinedBySender.isEmpty()) return
+        val parsedPayments = combinedMessages.mapNotNull { combined ->
+            SmsParser.parseReceivedSms(
+                sender = combined.sender,
+                rawMessage = combined.message,
+                receivedTimeMillis = combined.timestampMillis
+            )
+        }
+
+        if (parsedPayments.isEmpty()) return
 
         val appContext = context.applicationContext
         val pendingResult = goAsync()
@@ -40,51 +53,57 @@ class SmsReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val store = ForwarderStore.getInstance(appContext)
+                val repository = SmsRelayRepository.getInstance(appContext)
                 val config = store.getConfig()
 
-                combinedBySender.forEach { (sender, combinedMessage) ->
-                    val logEntry = store.createPendingLog(
-                        sender = sender,
-                        rawMessage = combinedMessage,
-                        detail = "Forwarding..."
-                    )
-
-                    when (
-                        val result = SmsApiClient.postSms(
-                            cloudApiUrl = config.cloudApiUrl,
-                            apiSecretKey = config.apiSecretKey,
-                            sender = sender,
-                            message = combinedMessage
-                        )
-                    ) {
-                        is SmsSendResult.Success -> {
-                            store.updateLogStatus(
-                                logId = logEntry.id,
-                                status = SmsLogStatus.SUCCESS,
-                                detail = "Delivered (HTTP ${result.httpCode})"
-                            )
+                for (parsed in parsedPayments) {
+                    when (val outcome = repository.insertIfUnique(parsed)) {
+                        is EnqueueSmsOutcome.Duplicate -> {
+                            Log.i(TAG, "Skipped duplicate SMS: ${outcome.reason}")
                         }
 
-                        is SmsSendResult.RetryableFailure -> {
-                            store.updateLogStatus(
-                                logId = logEntry.id,
-                                status = SmsLogStatus.PENDING,
-                                detail = "Queued for retry: ${result.reason}"
-                            )
-                            SmsUploadWorker.enqueue(
-                                context = appContext,
-                                sender = sender,
-                                message = combinedMessage,
-                                logId = logEntry.id
-                            )
-                        }
+                        is EnqueueSmsOutcome.Created -> {
+                            val entity = outcome.entity
+                            val idempotencyKey = entity.transactionId ?: entity.smsHash
+                            when (
+                                val result = SmsApiClient.postSms(
+                                    cloudApiUrl = config.cloudApiUrl,
+                                    apiSecretKey = config.apiSecretKey,
+                                    sender = entity.sender,
+                                    message = entity.rawMessage,
+                                    idempotencyKey = idempotencyKey
+                                )
+                            ) {
+                                is SmsSendResult.Success -> {
+                                    repository.markSuccess(
+                                        id = entity.id,
+                                        httpCode = result.httpCode,
+                                        responseBody = result.responseBody,
+                                        retryCount = 0,
+                                        lastRetryTimeMillis = null,
+                                        attemptedUrl = config.cloudApiUrl
+                                    )
+                                }
 
-                        is SmsSendResult.PermanentFailure -> {
-                            store.updateLogStatus(
-                                logId = logEntry.id,
-                                status = SmsLogStatus.FAILED,
-                                detail = result.reason
-                            )
+                                is SmsSendResult.Failure -> {
+                                    repository.markFailed(
+                                        id = entity.id,
+                                        httpCode = result.httpCode,
+                                        responseBody = result.responseBody,
+                                        retryCount = 0,
+                                        lastRetryTimeMillis = null,
+                                        errorDetails = result.reason,
+                                        errorCategory = result.errorCategory,
+                                        attemptedUrl = config.cloudApiUrl
+                                    )
+                                    if (result.isAutoRetryable) {
+                                        SmsUploadWorker.enqueueAutoRetry(
+                                            context = appContext,
+                                            relayId = entity.id
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -96,14 +115,23 @@ class SmsReceiver : BroadcastReceiver() {
         }
     }
 
+    internal data class SmsPart(
+        val sender: String,
+        val body: String,
+        val timestampMillis: Long
+    )
+
+    internal data class CombinedSms(
+        val sender: String,
+        val message: String,
+        val timestampMillis: Long
+    )
+
     companion object {
         private const val TAG = "SmsReceiver"
-        private val TARGET_SENDERS = listOf("bkash", "nagad", "16216", "rocket")
 
         internal fun isTargetSender(sender: String): Boolean {
-            return TARGET_SENDERS.any { keyword ->
-                sender.contains(keyword, ignoreCase = true)
-            }
+            return SmsParser.isTargetSender(sender)
         }
 
         internal fun combineMessagesBySender(parts: List<Pair<String, String>>): Map<String, String> {
@@ -112,6 +140,26 @@ class SmsReceiver : BroadcastReceiver() {
                 grouped.getOrPut(sender) { StringBuilder() }.append(body)
             }
             return grouped.mapValues { (_, builder) -> builder.toString() }
+        }
+
+        internal fun combineSmsPartsBySender(parts: List<SmsPart>): List<CombinedSms> {
+            val groupedBodies = linkedMapOf<String, StringBuilder>()
+            val groupedTimes = linkedMapOf<String, Long>()
+            for (part in parts) {
+                groupedBodies.getOrPut(part.sender) { StringBuilder() }.append(part.body)
+                val existingTime = groupedTimes[part.sender] ?: 0L
+                if (existingTime == 0L && part.timestampMillis > 0L) {
+                    groupedTimes[part.sender] = part.timestampMillis
+                }
+            }
+            return groupedBodies.map { (sender, builder) ->
+                val ts = groupedTimes[sender]?.takeIf { it > 0L } ?: System.currentTimeMillis()
+                CombinedSms(
+                    sender = sender,
+                    message = builder.toString(),
+                    timestampMillis = ts
+                )
+            }
         }
     }
 }

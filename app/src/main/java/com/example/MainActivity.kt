@@ -85,7 +85,21 @@ class MainActivity : ComponentActivity() {
                     onOpenBatterySettings = {
                         openBatteryOptimizationSettings()
                     },
-                    onClearLogs = viewModel::clearLogs
+                    onRetrySingle = { relayId ->
+                        viewModel.retrySingle(relayId)
+                        scope.launch {
+                            snackbarHostState.showSnackbar(getString(R.string.retry_queued_single))
+                        }
+                    },
+                    onRetryAllFailed = {
+                        val count = viewModel.retryAllFailed()
+                        if (count > 0) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(getString(R.string.retry_queued_bulk, count))
+                            }
+                        }
+                    },
+                    onClearSuccessfulLogs = viewModel::clearSuccessfulLogs
                 )
             }
         }

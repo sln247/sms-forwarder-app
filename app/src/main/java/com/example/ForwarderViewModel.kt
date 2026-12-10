@@ -8,6 +8,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,18 +26,25 @@ data class ForwarderUiState(
     val savedApiSecret: String = "",
     val isSmsPermissionGranted: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = false,
-    val logs: List<SmsLogEntry> = emptyList()
+    val logs: List<SmsRelayEntity> = emptyList()
 ) {
     val isEndpointConfigured: Boolean
         get() = savedCloudApiUrl.isNotBlank() && savedApiSecret.isNotBlank()
 
     val isSystemReady: Boolean
         get() = isSmsPermissionGranted && isEndpointConfigured
+
+    val failedCount: Int
+        get() = logs.count { it.statusEnum == SmsLogStatus.FAILED }
+
+    val successCount: Int
+        get() = logs.count { it.statusEnum == SmsLogStatus.SUCCESS }
 }
 
 class ForwarderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = ForwarderStore.getInstance(application)
+    private val repository = SmsRelayRepository.getInstance(application)
 
     private val _uiState = MutableStateFlow(
         ForwarderUiState(
@@ -45,8 +53,7 @@ class ForwarderViewModel(application: Application) : AndroidViewModel(applicatio
             savedCloudApiUrl = store.getConfig().cloudApiUrl,
             savedApiSecret = store.getConfig().apiSecretKey,
             isSmsPermissionGranted = checkSmsPermission(application),
-            isIgnoringBatteryOptimizations = checkIgnoringBatteryOptimizations(application),
-            logs = store.logsFlow.value
+            isIgnoringBatteryOptimizations = checkIgnoringBatteryOptimizations(application)
         )
     )
     val uiState: StateFlow<ForwarderUiState> = _uiState.asStateFlow()
@@ -63,9 +70,12 @@ class ForwarderViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         viewModelScope.launch {
-            store.logsFlow.collect { logs ->
+            repository.allRelaysFlow.collect { logs ->
                 _uiState.update { state -> state.copy(logs = logs) }
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            SmsUploadWorker.recoverPendingAndRetryable(getApplication())
         }
     }
 
@@ -123,8 +133,48 @@ class ForwarderViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun clearLogs() {
-        store.clearLogs()
+    fun retrySingle(relayId: String) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val entity = repository.getById(relayId) ?: return@launch
+            if (entity.statusEnum == SmsLogStatus.SUCCESS) return@launch
+            repository.markPendingRetry(
+                id = entity.id,
+                retryCount = entity.retryCount,
+                lastRetryTimeMillis = entity.lastRetryTimeMillis,
+                errorDetails = "Manual retry queued...",
+                errorCategory = entity.errorCategoryEnum,
+                attemptedUrl = entity.lastAttemptedUrl
+            )
+            SmsUploadWorker.enqueueManualRetry(app, entity.id)
+        }
+    }
+
+    fun retryAllFailed(): Int {
+        val app = getApplication<Application>()
+        val failedItems = _uiState.value.logs.filter { it.statusEnum == SmsLogStatus.FAILED }
+        if (failedItems.isEmpty()) return 0
+
+        viewModelScope.launch(Dispatchers.IO) {
+            for (entity in failedItems) {
+                repository.markPendingRetry(
+                    id = entity.id,
+                    retryCount = entity.retryCount,
+                    lastRetryTimeMillis = entity.lastRetryTimeMillis,
+                    errorDetails = "Manual retry queued...",
+                    errorCategory = entity.errorCategoryEnum,
+                    attemptedUrl = entity.lastAttemptedUrl
+                )
+                SmsUploadWorker.enqueueManualRetry(app, entity.id)
+            }
+        }
+        return failedItems.size
+    }
+
+    fun clearSuccessfulLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.clearSuccessfulLogs()
+        }
     }
 
     private fun checkSmsPermission(context: Context): Boolean {

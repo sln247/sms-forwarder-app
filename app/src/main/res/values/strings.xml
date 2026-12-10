@@ -22,7 +22,7 @@
     <string name="button_battery_settings">Battery Settings</string>
 
     <string name="label_cloud_api_url">Cloud API URL</string>
-    <string name="placeholder_cloud_api_url">https://api.example.com/webhooks/sms</string>
+    <string name="placeholder_cloud_api_url">https://payment-api-2-c2k8.onrender.com/receive-sms</string>
     <string name="label_api_secret_key">API Secret Key</string>
     <string name="placeholder_api_secret_key">Enter Bearer secret token</string>
     <string name="button_save_config">Save Configuration</string>
@@ -31,14 +31,28 @@
     <string name="config_validation_secret_error">API Secret Key cannot be empty</string>
     <string name="toggle_secret_visibility">Toggle secret visibility</string>
 
-    <string name="log_subtitle">Last 5 forwarded SMS events</string>
+    <string name="log_subtitle">Persisted locally with automatic &amp; manual retry</string>
     <string name="log_empty_title">No relayed SMS yet</string>
-    <string name="log_empty_desc">Incoming messages from bKash, Nagad, 16216, or Rocket will appear here automatically.</string>
-    <string name="button_clear_log">Clear</string>
+    <string name="log_empty_desc">Incoming Received alerts from bKash, Nagad, 16216, or Rocket will appear here automatically.</string>
+    <string name="button_clear_log">Clear Sent</string>
+    <string name="button_retry_failed">Retry Failed</string>
+    <string name="button_retry_single">Retry</string>
+    <string name="retry_queued_single">Retry queued</string>
+    <string name="retry_queued_bulk">Queued %1$d failed SMS for retry</string>
 
     <string name="status_success">Success</string>
     <string name="status_pending">Pending</string>
     <string name="status_failed">Failed</string>
+
+    <string name="label_provider">Provider</string>
+    <string name="label_amount">Amount</string>
+    <string name="label_trx_id">TrxID</string>
+    <string name="label_received_time">Received</string>
+    <string name="label_http_code">HTTP</string>
+    <string name="label_retry_count">Retries</string>
+    <string name="label_last_retry">Last Retry</string>
+    <string name="value_not_available">—</string>
+    <string name="value_no_response">No Response</string>
 
     <string name="monitored_senders_label">Monitored keywords: bKash, Nagad, 16216, Rocket</string>
 </resources>
